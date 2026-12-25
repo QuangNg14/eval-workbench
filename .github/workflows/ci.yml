@@ -1,0 +1,39 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults: {run: {shell: bash}} # PowerShell would carry on after a failed command
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "${{ matrix.python }}"}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: {node-version: 22, cache: npm}
+      - name: Build the reviewer and check its types
+        run: |
+          npm ci --ignore-scripts --no-fund
+          npm run build
+          npm audit --audit-level=high
+      - run: python -B -S -m unittest -v
+      - run: python -B -S workbench.py demo sample
+      - name: Expect the gate to fail on the example's two known regressions, then to pass when they are allowed
+        run: |
+          code=0
+          python -B -S workbench.py check --cases examples/support-replies.json || code=$?
+          test "$code" -eq 1
+          python -B -S workbench.py check --cases examples/support-replies.json --max-regressions 2 --min-pass-rate 0.7

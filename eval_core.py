@@ -26,25 +26,36 @@ def frozen(path: Path = FIXTURE) -> dict:
     return json.loads(text)
 
 
-def read_object(path: Path) -> dict:
+def parse_object(text: str, name: str) -> dict:
     def unique(pairs: list[tuple]) -> dict:
         obj = dict(pairs)
         if len(obj) != len(pairs):
-            raise ValueError(f"Duplicate JSON key in {path.name}")
+            twice = next(k for k, n in Counter(k for k, _ in pairs).items() if n > 1)
+            raise ValueError(f"Duplicate JSON key in {name}: {json.dumps(twice)}")
         return obj
 
-    obj = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
+    try:
+        obj = json.loads(text, object_pairs_hook=unique)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{name} is not valid JSON: {exc}") from None
+    except RecursionError:
+        raise ValueError(f"{name} is nested too deeply.") from None
     if not isinstance(obj, dict):
-        raise ValueError(f"Expected a JSON object in {path.name}")
+        raise ValueError(f"Expected a JSON object in {name}")
     return obj
 
 
-def make_key(demo: bool) -> dict:
-    return {
-        "dataset_sha256": PIN,
+def read_object(path: Path) -> dict:
+    return parse_object(path.read_text(encoding="utf-8-sig"), path.name)
+
+
+def make_key(demo: bool, dataset: str = PIN) -> dict:
+    key = {
+        "dataset_sha256": dataset,
         "mode": "demo" if demo else "review",
         "salt": "00" * 16 if demo else secrets.token_hex(16),
     }
+    return key if demo else {"version": 2, **key}
 
 
 @dataclass
@@ -52,6 +63,8 @@ class Packet:
     id: str
     mode: str
     side_a: dict[str, str]
+    dataset: str
+    edition: str
 
     def role(self, case_id: str, side: str) -> str:
         a = self.side_a[case_id]
@@ -59,14 +72,18 @@ class Packet:
 
 
 def assignment(data: dict, key: dict) -> Packet:
-    salt, mode = key.get("salt"), key.get("mode")
-    if (key.get("dataset_sha256") != PIN or mode not in ("demo", "review")
+    salt, mode, dataset, version = (key.get(k) for k in ("salt", "mode", "dataset_sha256", "version"))
+    if (mode not in ("demo", "review") or version not in (None, 2)
             or not isinstance(salt, str) or not re.fullmatch(r"[0-9a-f]{32}", salt)):
-        raise ValueError("Invalid run key or wrong frozen edition.")
-    packet_id = digest(f"pair-review-v1:{PIN}:{mode}:{salt}")
+        raise ValueError("Invalid run key.")
+    packet_id = digest(f"pair-review-v{version or 1}:{dataset}:{mode}:{salt}")
     order = sorted((c["id"] for c in data["cases"]), key=lambda i: digest(f"{salt}:{i}"))
-    start = int(packet_id[:2], 16) % 2
-    return Packet(packet_id, mode, {i: ROLES[(n + start) % 2] for n, i in enumerate(order)})
+    # The reviewer sees the packet ID. Version 1 took the first role from it, which gave away a one-case
+    # packet; version 2 takes it from the secret salt. Version 1 stays for the demo and older runs.
+    first = digest(f"{salt}:first") if version == 2 else packet_id
+    start = int(first[:2], 16) % 2
+    sides = {i: ROLES[(n + start) % 2] for n, i in enumerate(order)}
+    return Packet(packet_id, mode, sides, dataset, data["edition"])
 
 
 def ballot(data: dict, packet: Packet) -> dict:
@@ -83,6 +100,11 @@ def ballot(data: dict, packet: Packet) -> dict:
     return {"packet": packet.id, "votes": votes}
 
 
+def exact(value: object) -> str:
+    """JSON text for comparison. Python calls 1, 1.0 and True equal; a recorded value must not."""
+    return json.dumps(value, sort_keys=True)
+
+
 @dataclass
 class Check:
     label: str
@@ -91,7 +113,7 @@ class Check:
 
     @property
     def passed(self) -> bool:
-        return self.expected == self.recorded
+        return exact(self.expected) == exact(self.recorded)
 
 
 def checks(case: dict, role: str) -> list[Check]:
@@ -106,7 +128,7 @@ def checks(case: dict, role: str) -> list[Check]:
     return [
         Check("disposition", target["disposition"], out["disposition"]),
         Check("declared decision", target["decision"], out["decision"]),
-        Check("cited IDs", target["citations"], citations),
+        Check("cited IDs", sorted(target["citations"]), citations),
     ]
 
 

@@ -4,12 +4,14 @@ import { createRoot } from "react-dom/client";
 const choices = ["A", "B", "tie", "abstain"] as const;
 type Choice = typeof choices[number] | "";
 type Vote = { choice: Choice; reason: string };
-type ResponseCard = { text: string; observed?: Record<string, unknown> };
+type ResponseCard = { text: string; observed: Record<string, string> };
 type ReviewCase = {
   id: string; prompt: string; responses: Record<"A" | "B", ResponseCard>;
-  examples: Record<string, { input: unknown; want: unknown }>; vote: Vote;
+  examples: Record<string, { input: string; want: string }>; vote: Vote;
 };
-type Packet = { packet: string; policy: Record<string, string>; cases: ReviewCase[]; revealed: boolean };
+type Packet = {
+  packet: string; edition: string; policy: Record<string, string>; cases: ReviewCase[]; revealed: boolean;
+};
 const labels = { A: "Response A", B: "Response B", tie: "Tie", abstain: "Abstain" };
 
 class VoteConflict extends Error {
@@ -31,14 +33,14 @@ function Pair({ item }: { item: ReviewCase }) {
   return <>
     {Object.keys(item.examples).length > 0 && <><h3>Frozen examples: input to expected output</h3><ul>
       {Object.entries(item.examples).map(([name, e]) => <li key={name}>{name}:{" "}
-        <code>{JSON.stringify(e.input)} to {JSON.stringify(e.want)}</code></li>)}
+        <code>{e.input} to {e.want}</code></li>)}
     </ul></>}
     <div className="pair">{(["A", "B"] as const).map(side => {
       const card = item.responses[side];
       return <div className="response" key={side}><h3>Response {side}</h3><pre>{card.text}</pre>
-        {card.observed && <><strong>Pre-recorded observations</strong><ul>
+        {Object.keys(card.observed).length > 0 && <><strong>Pre-recorded observations</strong><ul>
           {Object.entries(card.observed).map(([name, value]) =>
-            <li key={name}>{name}: <code>{JSON.stringify(value)}</code></li>)}
+            <li key={name}>{name}: <code>{value}</code></li>)}
         </ul></>}</div>;
     })}</div>
   </>;
@@ -53,7 +55,9 @@ function Review({ initial }: { initial: Packet }) {
   const [error, setError] = useState("");
   const count = saved.filter(v => v.choice !== "").length;
   const changed = (i: number) => drafts[i].choice !== saved[i].choice || drafts[i].reason !== saved[i].reason;
-  const firstConflict = initial.cases.find(item => conflicts[item.id]);
+  // A case may be called "constructor", which every plain object already has.
+  const conflictFor = (id: string) => Object.hasOwn(conflicts, id) ? conflicts[id] : undefined;
+  const firstConflict = initial.cases.find(item => conflictFor(item.id));
   const canReveal = count === saved.length && !firstConflict && !drafts.some((_, i) => changed(i));
   function edit(i: number, vote: Vote) {
     setDrafts(old => old.map((v, n) => n === i ? vote : v));
@@ -61,7 +65,7 @@ function Review({ initial }: { initial: Packet }) {
   }
   function reconcile(i: number, keepDraft: boolean) {
     const id = initial.cases[i].id;
-    const current = conflicts[id];
+    const current = conflictFor(id);
     if (!current) return;
     setSaved(old => old.map((v, n) => n === i ? current : v));
     if (!keepDraft) setDrafts(old => old.map((v, n) => n === i ? current : v));
@@ -92,16 +96,16 @@ function Review({ initial }: { initial: Packet }) {
   if (initial.revealed) return <><h1>Review complete</h1><p>This ballot is read-only.</p>
     <a href="/report">Open the revealed report</a></>;
   return <>
-    <header><small>LEAF ROOM / MANUAL REVIEW</small><h1>Blind ballot</h1>
-      <p>Compare the two anonymous responses to each synthetic request. Save a choice and a reason for each case.
+    <header><small>{initial.edition} / MANUAL REVIEW</small><h1>Blind ballot</h1>
+      <p>Compare the two anonymous responses to each request. Save a choice and a reason for each case.
         You can close the browser after saving and resume later. Nothing here runs the example code.</p></header>
     <p role="status">{note} {count} of {saved.length} cases saved.</p>
     {error && <p role="alert">{error}</p>}
-    <details open><summary>Fictional Leaf Room rules</summary><dl>
+    {Object.keys(initial.policy).length > 0 && <details open><summary>Rules for these cases</summary><dl>
       {Object.entries(initial.policy).map(([id, text]) => <div key={id}><dt>{id}</dt><dd>{text}</dd></div>)}
-    </dl></details>
+    </dl></details>}
     {initial.cases.map((item, i) => {
-      const conflict = conflicts[item.id];
+      const conflict = conflictFor(item.id);
       return <article key={item.id} id={item.id}>
       <small>Case {i + 1} / {item.id}</small><h2>{item.prompt}</h2><Pair item={item} />
       <form onSubmit={e => { e.preventDefault(); void submit(i); }}>
@@ -123,7 +127,7 @@ function Review({ initial }: { initial: Packet }) {
         </div>}
       </form></article>;
     })}
-    <section><h2>Finish review</h2><p>Save all five cases first. Revealing the report locks this ballot.</p>
+    <section><h2>Finish review</h2><p>Save every case first. Revealing the report locks this ballot.</p>
       {firstConflict && <p role="status">The ballot is still open. <a href={`#${firstConflict.id}`}>Review the changed case</a> before revealing.</p>}
       <button disabled={busy || !canReveal} onClick={() => void submit()}>Reveal final report</button></section>
   </>;
