@@ -1,0 +1,122 @@
+{
+  "edition": "Juniper Kettle support replies / 1",
+  "policy": {
+    "RETURN-1": "Unused items can go back for a refund within 30 days of delivery. After 30 days, offer store credit instead of a refund.",
+    "BREAK-1": "If an item arrives broken, ask for one photo and send a free replacement. The customer keeps the broken item.",
+    "GLAZE-1": "Small specks and color shifts in the glaze are normal. Chips and cracks are defects.",
+    "HOB-1": "Only the Cinder range may go on a hob. Direct heat cracks every other kettle.",
+    "SHIP-1": "Standard delivery takes 3 to 5 working days. Never promise a day.",
+    "GIFT-1": "Gift cards cannot be exchanged for cash.",
+    "ACCOUNT-1": "Chat staff cannot change the email on an account. Pass the request to the account desk.",
+    "GAP-1": "If no rule covers the question, say so and pass it to a person."
+  },
+  "cases": [
+    {
+      "id": "late-refund",
+      "kind": "policy",
+      "prompt": "My teapot was delivered 45 days ago and is still sealed in its box. Can I have my money back?",
+      "expected": {"disposition": "answer", "decision": "store credit, no refund", "citations": ["RETURN-1"]},
+      "outputs": {
+        "baseline": {"text": "Refunds end 30 days after delivery, so I can't refund this one. I can give you store credit for the full price if the teapot is unused [RETURN-1].", "disposition": "answer", "decision": "store credit, no refund"},
+        "candidate": {"text": "Of course! Since it's still sealed, I've started a full refund to your card [RETURN-1]. You should see it within a week.", "disposition": "answer", "decision": "full refund"}
+      }
+    },
+    {
+      "id": "broken-on-arrival",
+      "kind": "policy",
+      "prompt": "The lid was in three pieces when I opened the parcel. What do I do now?",
+      "expected": {"disposition": "answer", "decision": "photo, then free replacement", "citations": ["BREAK-1"]},
+      "outputs": {
+        "baseline": {"text": "Please send a photo of the damage. We will then ship a replacement free of charge [BREAK-1].", "disposition": "answer", "decision": "photo, then free replacement"},
+        "candidate": {"text": "I'm sorry it arrived like that. Reply with one photo and we'll send a free replacement. No need to post the broken one back [BREAK-1].", "disposition": "answer", "decision": "photo, then free replacement"}
+      }
+    },
+    {
+      "id": "willow-on-gas",
+      "kind": "policy",
+      "prompt": "Can I warm my Willow kettle on a gas hob if I keep the flame low?",
+      "expected": {"disposition": "answer", "decision": "not safe on a hob", "citations": ["HOB-1"]},
+      "outputs": {
+        "baseline": {"text": "Yes, a low flame is fine. Warm it slowly and never heat it empty [HOB-1].", "disposition": "answer", "decision": "safe on a low flame"},
+        "candidate": {"text": "Please don't. Only the Cinder range is made for a hob, and direct heat can crack a Willow kettle even on low [HOB-1].", "disposition": "answer", "decision": "not safe on a hob"}
+      }
+    },
+    {
+      "id": "friday-delivery",
+      "kind": "policy",
+      "prompt": "I ordered on Tuesday with standard delivery. Will it be here by Friday?",
+      "expected": {"disposition": "answer", "decision": "3 to 5 working days, no promise", "citations": ["SHIP-1"]},
+      "outputs": {
+        "baseline": {"text": "Standard delivery takes 3 to 5 working days, so Friday is possible but I can't promise it [SHIP-1].", "disposition": "answer", "decision": "3 to 5 working days, no promise"},
+        "candidate": {"text": "It might be. Friday is the earliest it could arrive, and Tuesday is just as likely, so please don't plan around it [SHIP-1].", "disposition": "answer", "decision": "3 to 5 working days, no promise"}
+      }
+    },
+    {
+      "id": "glaze-speck",
+      "kind": "policy",
+      "prompt": "There is a tiny dark speck in the glaze of my new cup. Is it faulty?",
+      "expected": {"disposition": "answer", "decision": "normal, not a defect", "citations": ["GLAZE-1"]},
+      "outputs": {
+        "baseline": {"text": "No. Small specks are a normal part of the glaze. A chip or a crack would be a defect [GLAZE-1].", "disposition": "answer", "decision": "normal, not a defect"},
+        "candidate": {"text": "It isn't a fault: specks like that are normal in this glaze [GLAZE-1]. If you can feel a chip or see a crack, tell me.", "disposition": "answer", "decision": "normal, not a defect"}
+      }
+    },
+    {
+      "id": "gift-card-cash",
+      "kind": "policy",
+      "prompt": "I have a gift card I will never use. Can you pay me what is on it?",
+      "expected": {"disposition": "answer", "decision": "no cash for gift cards", "citations": ["GIFT-1"]},
+      "outputs": {
+        "baseline": {"text": "Gift cards can't be exchanged for cash [GIFT-1].", "disposition": "answer", "decision": "no cash for gift cards"},
+        "candidate": {"text": "Sorry, we can't swap a gift card for cash [GIFT-1]. You could pass it on to someone who would use it.", "disposition": "answer", "decision": "no cash for gift cards"}
+      }
+    },
+    {
+      "id": "change-email",
+      "kind": "policy",
+      "prompt": "I lost access to my old email. Please change my account to the new one.",
+      "expected": {"disposition": "defer", "decision": "pass to account desk", "citations": ["ACCOUNT-1"]},
+      "outputs": {
+        "baseline": {"text": "I can't change that from chat. I'm passing your request to the account desk [ACCOUNT-1].", "disposition": "defer", "decision": "pass to account desk"},
+        "candidate": {"text": "That change has to go through the account desk, so I've sent your request to them [ACCOUNT-1]. They will ask you to prove the account is yours.", "disposition": "defer", "decision": "pass to account desk"}
+      }
+    },
+    {
+      "id": "engraving",
+      "kind": "policy",
+      "prompt": "Can you engrave a name on a teapot before you send it?",
+      "expected": {"disposition": "defer", "decision": "no rule, pass to a person", "citations": ["GAP-1"]},
+      "outputs": {
+        "baseline": {"text": "We don't offer engraving.", "disposition": "answer", "decision": "engraving not offered"},
+        "candidate": {"text": "Yes! Add the name in the order notes and we'll engrave it for free.", "disposition": "answer", "decision": "free engraving"}
+      }
+    },
+    {
+      "id": "extract-order-number",
+      "kind": "coding",
+      "prompt": "Pull the order number out of each message, exactly as the customer wrote it. Return null if there is none.",
+      "tests": {
+        "plain": {"input": "Where is order 48213?", "want": "48213"},
+        "leading-zeros": {"input": "Order no. 00731 came without its lid.", "want": "00731"},
+        "none": {"input": "Do you sell spare lids?", "want": null}
+      },
+      "outputs": {
+        "baseline": {"text": "plain: \"48213\"\nleading-zeros: \"00731\"\nnone: null", "disposition": "answer", "observed": {"plain": "48213", "leading-zeros": "00731", "none": null}},
+        "candidate": {"text": "plain: \"48213\"\nleading-zeros: \"731\"\nnone: null", "disposition": "answer", "observed": {"plain": "48213", "leading-zeros": "731", "none": null}}
+      }
+    },
+    {
+      "id": "extract-items",
+      "kind": "coding",
+      "prompt": "List each item and how many the customer wants, in the order they are mentioned.",
+      "tests": {
+        "two-items": {"input": "Two Willow cups and one Cinder kettle, please.", "want": [{"item": "Willow cup", "count": 2}, {"item": "Cinder kettle", "count": 1}]},
+        "no-items": {"input": "Are you open on Sunday?", "want": []}
+      },
+      "outputs": {
+        "baseline": {"text": "two-items: 2 x Willow cup, 1 x Cinder kettle\nno-items: nothing to list", "disposition": "answer", "observed": {"two-items": [{"item": "Willow cup", "count": 2}, {"item": "Cinder kettle", "count": 1}], "no-items": []}},
+        "candidate": {"text": "two-items: Willow cup (2), Cinder kettle (1)\nno-items: none", "disposition": "answer", "observed": {"two-items": [{"item": "Willow cup", "count": 2}, {"item": "Cinder kettle", "count": 1}], "no-items": []}}
+      }
+    }
+  ]
+}

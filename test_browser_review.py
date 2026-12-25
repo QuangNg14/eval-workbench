@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 
 from browser_review import Review, server_for
+from cases import load_cases
 from eval_core import frozen, read_object
 from workbench import prepare
 
@@ -104,7 +105,7 @@ class BrowserReviewTests(unittest.TestCase):
             self.assertEqual(request(port, "/report")[1], html)
 
     def test_scripted_demo_cannot_be_opened_as_manual_review(self) -> None:
-        prepare(self.run, frozen(), demo=True)
+        prepare(self.run, load_cases(), demo=True)
         with self.assertRaisesRegex(ValueError, "manual run"):
             Review(self.run)
 

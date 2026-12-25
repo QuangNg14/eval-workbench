@@ -9,8 +9,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
-from eval_core import ROOT, assignment, ballot_votes, frozen, read_object, valid_vote
-from workbench import prepare, run_path, score
+from cases import load_cases
+from eval_core import ROOT, ballot_votes, read_object, valid_vote
+from presentation import readable
+from workbench import load_run, prepare, run_path, score
 
 
 class VoteConflict(Exception):
@@ -20,12 +22,15 @@ class VoteConflict(Exception):
 
 
 class Review:
-    def __init__(self, run: Path) -> None:
+    def __init__(self, run: Path, cases: Path | None = None) -> None:
         self.run = run
-        self.data = frozen()
+        given = load_cases(cases)
         if not run.exists():
-            prepare(run, self.data, demo=False)
-        self.packet = assignment(self.data, read_object(run / "key.json"))
+            prepare(run, given, demo=False)
+        self.data, self.packet = load_run(run)
+        if cases and given.sha256 != self.packet.dataset:
+            raise ValueError(f"{run.name} was prepared from different cases. Use a new run name, "
+                             "or leave out --cases to resume it.")
         if self.packet.mode != "review":
             raise ValueError("Choose a manual run, not a scripted demo.")
         self.path = run / "reviewer" / "ballot.json"
@@ -48,10 +53,14 @@ class Review:
             responses = {}
             for side in ("A", "B"):
                 out = case["outputs"][self.packet.role(i, side)]
-                responses[side] = {k: out[k] for k in ("text", "observed") if k in out}
+                # Values go out as text: a browser would round long numbers and show 1.0 as 1.
+                responses[side] = {"text": out["text"], "observed": {
+                    name: readable(value) for name, value in out.get("observed", {}).items()}}
+            examples = {name: {k: readable(test[k]) for k in ("input", "want")}
+                        for name, test in case.get("tests", {}).items()}
             cases.append({"id": i, "prompt": case["prompt"], "responses": responses,
-                          "examples": case.get("tests", {}), "vote": submitted["votes"][i]})
-        return {"packet": self.packet.id, "policy": self.data["policy"],
+                          "examples": examples, "vote": submitted["votes"][i]})
+        return {"packet": self.packet.id, "edition": self.data["edition"], "policy": self.data["policy"],
                 "cases": cases, "revealed": self.report.exists()}
 
     def mutate(self, route: str, body: dict) -> dict:
@@ -66,7 +75,7 @@ class Review:
                 changed = {i: vote for i, vote in submitted["votes"].items() if seen[i] != vote}
                 if changed:
                     raise VoteConflict(changed)
-                score(self.run, self.data)
+                score(self.run)
                 return {"message": "Revealed."}
             i = body.get("case")
             if not isinstance(i, str) or i not in submitted["votes"]:
@@ -165,12 +174,14 @@ def server_for(review: Review, port: int) -> ThreadingHTTPServer:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", help="New or existing manual run name")
+    parser.add_argument("--cases", type=Path, metavar="FILE",
+                        help="Your cases for a new run; default: built-in fixture")
     parser.add_argument("--port", type=int, default=0, help="Loopback port; default chooses a free port")
     args = parser.parse_args()
     try:
         if not (ROOT / "ui" / "dist" / "app.js").is_file():
             raise ValueError("Build the reviewer UI first; see README.")
-        with server_for(Review(run_path(args.run)), args.port) as server:
+        with server_for(Review(run_path(args.run), args.cases), args.port) as server:
             print(f"Open http://127.0.0.1:{server.server_port}/ (Ctrl+C to stop)", flush=True)
             server.serve_forever()
     except KeyboardInterrupt:
